@@ -1,12 +1,10 @@
 {
     "manifest_version": 3,
-    "name": "Chrome Extension v3 Starter",
-    "description": "A minimal example of a chrome extension using manifest v3",
+    "name": "Milo Shopping Assistant",
+    "description": "Milo Shopping Assistant",
     "version": "0.0.1",
     "icons": {
-        "16": "logo/logo-16.png",
-        "48": "logo/logo-48.png",
-        "128": "logo/logo-128.png"
+        "128": "logo/logo.png"
     },
     "permissions": [],
     "host_permissions": [

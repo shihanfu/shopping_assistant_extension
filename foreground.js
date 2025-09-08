@@ -24,6 +24,28 @@
     container.style.boxShadow = '0 8px 24px rgba(0,0,0,0.25)';
     container.style.overflow = 'hidden';
     container.style.background = 'transparent';
+    container.style.userSelect = 'none';
+
+    // ====== one-axis resizers (right & bottom) ======
+    const MIN_W = 280, MAX_W = 720;
+    const MIN_H = 360, MAX_H = 900;
+    const TOP_GAP = 72;      // Minimum gap from viewport top
+    const BOTTOM_GAP = 16;   // Container is pinned 16px from bottom
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+    // Viewport safety and explicit bottom anchoring
+    container.style.top = 'auto';
+    container.style.bottom = `${BOTTOM_GAP}px`;
+    container.style.boxSizing = 'border-box';
+    container.style.setProperty('max-height', `calc(100vh - ${TOP_GAP + BOTTOM_GAP}px)`, 'important');
+    container.style.setProperty('max-width', `min(90vw, 720px)`);
+
+    // Read and apply the last saved size
+    try {
+      const saved = JSON.parse(localStorage.getItem('chatbot:size') || '{}');
+      if (saved.w) container.style.width  = Math.min(MAX_W, Math.max(MIN_W, saved.w)) + 'px';
+      if (saved.h) container.style.height = Math.min(MAX_H, Math.max(MIN_H, saved.h)) + 'px';
+    } catch {}
 
     // Header with minimize button
     const header = document.createElement('div');
@@ -70,11 +92,107 @@
 
     container.appendChild(header);
     container.appendChild(iframe);
+
+    // Right edge: horizontal resize
+    const hHandle = document.createElement('div');
+    Object.assign(hHandle.style, {
+      position: 'absolute',
+      top: '36px',            // Avoid the header
+      right: '0',
+      width: '6px',
+      height: 'calc(100% - 36px)',
+      cursor: 'ew-resize',
+      background: 'transparent',
+      zIndex: '3',            // Keep handle above the iframe
+    });
+    container.appendChild(hHandle);
+
+    // Top edge: vertical resize
+    const vHandle = document.createElement('div');
+    Object.assign(vHandle.style, {
+      position: 'absolute',
+      top: '0',
+      left: '0',
+      width: '100%',
+      height: '6px',
+      cursor: 'ns-resize',
+      background: 'transparent',
+      zIndex: '3',
+    });
+    container.appendChild(vHandle);
+
+    // Shared drag logic
+    let resizing = null;
+    let startX = 0, startY = 0, startW = 0, startH = 0;
+
+    function startResize(axis, e) {
+      e.preventDefault();
+      resizing = axis;
+      startX = e.clientX;
+      startY = e.clientY;
+      const rect = container.getBoundingClientRect();
+      startW = rect.width;
+      startH = rect.height;
+      iframe.style.pointerEvents = 'none';
+      document.documentElement.style.cursor = (axis === 'x') ? 'ew-resize' : 'ns-resize';
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp, { once: true });
+    }
+
+    function onMouseMove(e) {
+      if (!resizing) return;
+      if (resizing === 'x') {
+        const w = Math.min(MAX_W, Math.max(MIN_W, startW + (e.clientX - startX)));
+        container.style.width = w + 'px';
+      } else if (resizing === 'y') {
+        // Dragging from the top edge: moving cursor up increases height
+        const dy = startY - e.clientY;
+        const maxHViewport = Math.max(
+          MIN_H,
+          Math.min(
+            MAX_H,
+            window.innerHeight - (TOP_GAP + BOTTOM_GAP)
+          )
+        );
+        const newH = Math.min(Math.max(startH + dy, MIN_H), maxHViewport);
+        container.style.height = newH + 'px';
+      }
+    }
+
+    function onMouseUp() {
+      if (!resizing) return;
+      resizing = null;
+      iframe.style.pointerEvents = 'auto';
+      document.documentElement.style.cursor = '';
+      document.removeEventListener('mousemove', onMouseMove);
+      // Persist size
+      localStorage.setItem('chatbot:size', JSON.stringify({
+        w: parseInt(container.style.width, 10),
+        h: parseInt(container.style.height, 10),
+      }));
+    }
+
+    // Bind events
+    hHandle.addEventListener('mousedown', (e) => startResize('x', e));
+    vHandle.addEventListener('mousedown', (e) => startResize('y', e));
     root.appendChild(container);
+
+    // Keep height within viewport bounds on window resize
+    window.addEventListener('resize', () => {
+      const maxHViewport = Math.max(
+        MIN_H,
+        Math.min(
+          MAX_H,
+          window.innerHeight - (TOP_GAP + BOTTOM_GAP)
+        )
+      );
+      const curH = parseInt(container.style.height || '520', 10);
+      container.style.height = Math.min(Math.max(curH, MIN_H), maxHViewport) + 'px';
+    });
 
     // Send parent URL to iframe (onload + limited retries)
     const send = () => {
-      const to = new URL(iframe.src).origin; // 必须是 http/https
+      const to = new URL(iframe.src).origin; // Must be http/https
       iframe.contentWindow?.postMessage({ type:'PARENT_URL', url: location.href }, to);
     };
     iframe.addEventListener('load', send);
